@@ -1,0 +1,192 @@
+my-ielts-test-platform/
+│
+├── backend/
+│   ├── index.js
+│   └── uploads/        // folder to store uploaded files
+│
+└── frontend/
+    ├── index.html
+    ├── admin.html
+    └── student.html
+const express = require('express');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+
+const app = express();
+const PORT = 3000;
+
+// Serve static files from 'uploads' folder
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use(express.json()); // for parsing JSON bodies
+
+// Storage configuration for multer
+const storage = multer.diskStorage({
+  destination: function (req, file, cb) {
+    const uploadPath = path.join(__dirname, 'uploads');
+    if (!fs.existsSync(uploadPath)) {
+      fs.mkdirSync(uploadPath);
+    }
+    cb(null, uploadPath);
+  },
+  filename: function (req, file, cb) {
+    const uniqueName = Date.now() + '-' + file.originalname;
+    cb(null, uniqueName);
+  }
+});
+const upload = multer({ storage });
+
+// In-memory "database" for tests
+let tests = []; // { id, title, type ('reading'|'listening'), filename }
+
+// Endpoint for admin to upload tests
+app.post('/upload', upload.single('testFile'), (req, res) => {
+  const { title, type } = req.body;
+  if (!req.file || !title || !type) {
+    return res.status(400).json({ message: 'Missing data' });
+  }
+  const newTest = {
+    id: Date.now().toString(),
+    title,
+    type,
+    filename: req.file.filename
+  };
+  tests.push(newTest);
+  res.json({ message: 'Test uploaded', test: newTest });
+});
+
+// Endpoint to get list of tests of a type
+app.get('/tests/:type', (req, res) => {
+  const { type } = req.params;
+  const filteredTests = tests.filter(t => t.type === type);
+  res.json(filteredTests);
+});
+
+// Endpoint to serve the test file
+app.get('/test-file/:id', (req, res) => {
+  const { id } = req.params;
+  const test = tests.find(t => t.id === id);
+  if (!test) return res.status(404).send('Test not found');
+  res.sendFile(path.join(__dirname, 'uploads', test.filename));
+});
+
+app.listen(PORT, () => {
+  console.log(`Backend server running at http://localhost:${PORT}`);
+});
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>IELTS Test Platform</title>
+</head>
+<body>
+<h1>Welcome to the IELTS Test Platform</h1>
+<ul>
+  <li><a href="admin.html">Admin Panel</a></li>
+  <li><a href="student.html">Student Test Page</a></li>
+</ul>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Admin Panel</title>
+</head>
+<body>
+<h1>Admin Panel - Upload Tests</h1>
+<form id="uploadForm">
+  <label>Title: <input type="text" name="title" required></label><br/>
+  <label>Type:
+    <select name="type" required>
+      <option value="reading">Reading</option>
+      <option value="listening">Listening</option>
+    </select>
+  </label><br/>
+  <label>Select File: <input type="file" name="testFile" required></label><br/>
+  <button type="submit">Upload Test</button>
+</form>
+<h2>Uploaded Tests</h2>
+<ul id="testList"></ul>
+
+<script>
+const form = document.getElementById('uploadForm');
+const testList = document.getElementById('testList');
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const formData = new FormData(form);
+  const response = await fetch('/upload', {
+    method: 'POST',
+    body: formData
+  });
+  const result = await response.json();
+  alert('Upload successful');
+  loadTests();
+});
+
+async function loadTests() {
+  // Fetch all tests (both types)
+  const response = await fetch('/tests/reading');
+  const tests = await response.json();
+  testList.innerHTML = '';
+  tests.forEach(t => {
+    const li = document.createElement('li');
+    li.textContent = `${t.title} (${t.type})`;
+    testList.appendChild(li);
+  });
+}
+
+// Load initial tests
+loadTests();
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Student Tests</title>
+</head>
+<body>
+<h1>Student Test Page</h1>
+<h2>Select Test Type:</h2>
+<button onclick="loadTest('reading')">Take Reading Test</button>
+<button onclick="loadTest('listening')">Take Listening Test</button>
+
+<div id="testContainer" style="margin-top:20px;"></div>
+
+<script>
+async function loadTest(type) {
+  // Fetch list of tests of selected type
+  const response = await fetch('/tests/' + type);
+  const tests = await response.json();
+  if (tests.length === 0) {
+    alert('No tests available for this type.');
+    return;
+  }
+  // For demo, load the first test
+  const test = tests[0];
+  // Fetch the test file
+  const fileResponse = await fetch('/test-file/' + test.id);
+  const blob = await fileResponse.blob();
+  const url = URL.createObjectURL(blob);
+  // Display test
+  const container = document.getElementById('testContainer');
+  container.innerHTML = `
+    <h3>${test.title}</h3>
+    <iframe src="${url}" width="100%" height="400px"></iframe>
+    <button onclick="submitAnswers()">Submit Answers</button>
+  `;
+}
+
+function submitAnswers() {
+  alert('Submitting answers (not implemented)');
+  // Here you'd collect answers and send to backend for grading
+}
+</script>
+</body>
+</html>
